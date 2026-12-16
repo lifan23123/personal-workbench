@@ -8,12 +8,14 @@
     "dev:web": "vite",
     "dev:server": "node server/index.mjs",
     "fetch:ai": "node scripts/fetch-ai-trending.mjs --out public/data/ai-trending.json",
+    "notify:email": "node scripts/send-email-digest.mjs",
     "build": "vite build",
     "preview": "vite preview",
     "start": "node server/index.mjs --serve"
   },
   "dependencies": {
     "lucide-react": "^0.511.0",
+    "nodemailer": "^10.6.7",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },
