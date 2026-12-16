@@ -335,12 +335,85 @@ export const fetchTopAiReposByRange = async (
 
 export const fetchDailyTopAiRepos = () => fetchTopAiReposByRange('daily');
 
+export const fetchHuggingFaceTrendingModels = async (limit = TOP_LIMIT) => {
+  const url = `https://huggingface.co/api/models?sort=trendingScore&limit=${limit}`;
+  const res = await fetch(url, {
+    headers: { 'User-Agent': 'personal-workbench-ai-news' },
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!res.ok) {
+    throw new Error(`Hugging Face API failed (${res.status})`);
+  }
+  const list = await res.json();
+  if (!Array.isArray(list)) return [];
+
+  return list.slice(0, limit).map((model, idx) => ({
+    rank: idx + 1,
+    id: model.id,
+    author: model.author || model.id?.split('/')[0] || 'huggingface',
+    pipelineTag: model.pipeline_tag || 'model',
+    likes: model.likes || 0,
+    downloads: model.downloads || 0,
+    trendingScore: model.trendingScore || 0,
+    url: `https://huggingface.co/${model.id}`,
+    tags: Array.isArray(model.tags) ? model.tags.slice(0, 4) : [],
+  }));
+};
+
+export const fetchHackerNewsAiStories = async (
+  limit = TOP_LIMIT,
+  translationCache = new Map()
+) => {
+  const sinceSec = Math.floor((Date.now() - 72 * 3600 * 1000) / 1000);
+  const query = 'AI OR LLM OR Agent OR OpenAI OR Anthropic OR DeepSeek';
+  const url = `https://hn.algolia.com/api/v1/search?query=${encodeURIComponent(
+    query
+  )}&tags=story&numericFilters=created_at_i>${sinceSec}&hitsPerPage=${limit}`;
+
+  const res = await fetch(url, {
+    headers: { 'User-Agent': 'personal-workbench-ai-news' },
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!res.ok) {
+    throw new Error(`Hacker News API failed (${res.status})`);
+  }
+  const data = await res.json();
+  const hits = Array.isArray(data?.hits) ? data.hits : [];
+
+  return Promise.all(
+    hits.slice(0, limit).map(async (hit, idx) => {
+      const title = hit.title || 'Untitled';
+      const titleZh = await translateWithCache(title, translationCache);
+      return {
+        rank: idx + 1,
+        id: hit.objectID,
+        title,
+        titleZh,
+        url: hit.url || `https://news.ycombinator.com/item?id=${hit.objectID}`,
+        hnUrl: `https://news.ycombinator.com/item?id=${hit.objectID}`,
+        points: hit.points || 0,
+        numComments: hit.num_comments || 0,
+        author: hit.author || '',
+        createdAt: hit.created_at || '',
+      };
+    })
+  );
+};
+
 export const fetchAllTopAiRepos = async () => {
   const translationCache = new Map();
-  const [daily, weekly, monthly] = await Promise.all([
+  const [daily, weekly, monthly, hfRes, hnRes] = await Promise.all([
     fetchTopAiReposByRange('daily', translationCache),
     fetchTopAiReposByRange('weekly', translationCache),
     fetchTopAiReposByRange('monthly', translationCache),
+    fetchHuggingFaceTrendingModels(TOP_LIMIT).catch((err) => {
+      console.warn('[fetch-ai-trending] HF warning:', err?.message);
+      return [];
+    }),
+    fetchHackerNewsAiStories(TOP_LIMIT, translationCache).catch((err) => {
+      console.warn('[fetch-ai-trending] HN warning:', err?.message);
+      return [];
+    }),
   ]);
 
   return {
@@ -351,6 +424,10 @@ export const fetchAllTopAiRepos = async () => {
       daily,
       weekly,
       monthly,
+    },
+    sources: {
+      huggingface: hfRes,
+      hackernews: hnRes,
     },
   };
 };

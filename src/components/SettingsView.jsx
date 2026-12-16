@@ -6,6 +6,7 @@ import {
   Laptop,
   Mail,
   Moon,
+  Radar,
   Send,
   Sun,
 } from 'lucide-react';
@@ -13,6 +14,8 @@ import {
 const REPO_OWNER = 'lifan23123';
 const REPO_NAME = 'personal-workbench';
 const LOCAL_SETTINGS_KEY = 'workbench-email-settings';
+const WATCH_KEYWORDS_KEY = 'workbench-watch-keywords';
+const DEFAULT_WATCH_KEYWORDS = ['Agent', 'MCP', 'RAG', 'Claude', 'DeepSeek'];
 const GH_TOKEN_KEY = 'workbench-gh-pat';
 
 const readBrowserSettings = () => {
@@ -41,6 +44,19 @@ export const SettingsView = ({ themeMode, onThemeChange }) => {
   const [saving, setSaving] = useState(false);
   const [testingEmail, setTestingEmail] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
+  const [keywordsText, setKeywordsText] = useState(() => {
+    try {
+      const raw = localStorage.getItem(WATCH_KEYWORDS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed.join(', ');
+      }
+    } catch {
+      // Ignore
+    }
+    return DEFAULT_WATCH_KEYWORDS.join(', ');
+  });
+  const [keywordsNotice, setKeywordsNotice] = useState('');
   const [ghToken, setGhToken] = useState(() => {
     try {
       return localStorage.getItem(GH_TOKEN_KEY) || '';
@@ -63,6 +79,17 @@ export const SettingsView = ({ themeMode, onThemeChange }) => {
             setIsLocalMode(true);
             setEmailEnabled(data.emailDigestEnabled !== false);
             setMailTo(data.mailTo || '1641172976@qq.com');
+            if (Array.isArray(data.watchKeywords)) {
+              setKeywordsText(data.watchKeywords.join(', '));
+              try {
+                localStorage.setItem(
+                  WATCH_KEYWORDS_KEY,
+                  JSON.stringify(data.watchKeywords)
+                );
+              } catch {
+                // Ignore
+              }
+            }
             setLoading(false);
             return;
           }
@@ -81,7 +108,32 @@ export const SettingsView = ({ themeMode, onThemeChange }) => {
     };
 
     initSettings();
-    return () => {
+    const handleSaveKeywords = async () => {
+    const list = keywordsText
+      .split(/[,，\n]/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    setKeywordsNotice('');
+    try {
+      localStorage.setItem(WATCH_KEYWORDS_KEY, JSON.stringify(list));
+    } catch {
+      // Ignore
+    }
+    if (isLocalMode) {
+      try {
+        await fetch('/api/settings', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ watchKeywords: list }),
+        });
+      } catch {
+        // Ignore
+      }
+    }
+    setKeywordsNotice(`已保存 ${list.length} 个关注关键词，返回「AI 前沿资讯」即可看到高亮效果。`);
+  };
+
+  return () => {
       cancelled = true;
     };
   }, []);
@@ -228,6 +280,31 @@ export const SettingsView = ({ themeMode, onThemeChange }) => {
     }
   };
 
+  const handleSaveKeywords = async () => {
+    const list = keywordsText
+      .split(/[,，\n]/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    setKeywordsNotice('');
+    try {
+      localStorage.setItem(WATCH_KEYWORDS_KEY, JSON.stringify(list));
+    } catch {
+      // Ignore
+    }
+    if (isLocalMode) {
+      try {
+        await fetch('/api/settings', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ watchKeywords: list }),
+        });
+      } catch {
+        // Ignore
+      }
+    }
+    setKeywordsNotice(`已保存 ${list.length} 个关注关键词，返回「AI 前沿资讯」即可看到高亮效果。`);
+  };
+
   return (
     <section aria-labelledby="settings-heading">
       <header className="page-header">
@@ -325,6 +402,44 @@ export const SettingsView = ({ themeMode, onThemeChange }) => {
             <div className="settings-notice" role="status">
               <CheckCircle2 size={15} aria-hidden="true" />
               <span>{statusMessage}</span>
+            </div>
+          )}
+        </article>
+
+        {/* 关键词关注雷达 */}
+        <article className="settings-card">
+          <div className="settings-title-row">
+            <Radar size={19} aria-hidden="true" />
+            <div>
+              <h2 className="settings-card-title">AI 关键词关注雷达</h2>
+              <p className="settings-card-desc">
+                用逗号分隔输入你最关心的技术词（如 Agent, MCP, RAG），命中时将在资讯卡片和日报中高亮提示
+              </p>
+            </div>
+          </div>
+
+          <div className="field-inline" style={{ marginBlockStart: '0.875rem' }}>
+            <input
+              type="text"
+              className="text-input"
+              value={keywordsText}
+              onChange={(e) => setKeywordsText(e.target.value)}
+              placeholder="Agent, MCP, RAG, Claude, DeepSeek"
+              aria-label="关注关键词列表"
+            />
+            <button
+              type="button"
+              className="icon-btn primary"
+              onClick={handleSaveKeywords}
+            >
+              保存关键词
+            </button>
+          </div>
+
+          {keywordsNotice && (
+            <div className="settings-notice" role="status">
+              <CheckCircle2 size={15} aria-hidden="true" />
+              <span>{keywordsNotice}</span>
             </div>
           )}
         </article>

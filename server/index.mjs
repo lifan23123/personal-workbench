@@ -2,7 +2,11 @@ import http from 'node:http';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { fetchTopAiReposByRange } from '../scripts/fetch-ai-trending.mjs';
+import {
+  fetchHackerNewsAiStories,
+  fetchHuggingFaceTrendingModels,
+  fetchTopAiReposByRange,
+} from '../scripts/fetch-ai-trending.mjs';
 import { sendEmailDigest } from '../scripts/send-email-digest.mjs';
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url));
@@ -24,6 +28,7 @@ const MIME_TYPES = {
 };
 
 const rangeCache = new Map();
+const sourceCache = new Map();
 
 const sendJson = (res, statusCode, data) => {
   res.writeHead(statusCode, {
@@ -138,6 +143,9 @@ const server = http.createServer(async (req, res) => {
             typeof body.mailTo === 'string'
               ? body.mailTo.trim()
               : current.mailTo,
+          watchKeywords: Array.isArray(body.watchKeywords)
+            ? body.watchKeywords.map((k) => String(k).trim()).filter(Boolean)
+            : current.watchKeywords || [],
         };
         await writeLocalSettings(updated);
         sendJson(res, 200, { ...updated, saved: true });
@@ -155,6 +163,47 @@ const server = http.createServer(async (req, res) => {
     } catch (error) {
       sendJson(res, 500, {
         error: '邮件发送失败',
+        detail: error?.message || 'Unknown error',
+      });
+    }
+    return;
+  }
+
+  if (url.pathname === '/api/ai-sources') {
+    const rawSource = url.searchParams.get('source') || 'huggingface';
+    const source = rawSource === 'hackernews' ? 'hackernews' : 'huggingface';
+    const forceRefresh = url.searchParams.get('refresh') === '1';
+    const cachedEntry = sourceCache.get(source);
+    const isCacheValid =
+      cachedEntry && Date.now() - cachedEntry.timestamp < CACHE_TTL_MS;
+
+    if (!forceRefresh && isCacheValid) {
+      sendJson(res, 200, { ...cachedEntry.data, cached: true });
+      return;
+    }
+
+    try {
+      const items =
+        source === 'hackernews'
+          ? await fetchHackerNewsAiStories(20)
+          : await fetchHuggingFaceTrendingModels(20);
+      const data = {
+        source,
+        updatedAt: new Date().toISOString(),
+        count: items.length,
+        items,
+      };
+      if (items.length > 0) {
+        sourceCache.set(source, { timestamp: Date.now(), data });
+      }
+      sendJson(res, 200, { ...data, cached: false });
+    } catch (error) {
+      if (cachedEntry) {
+        sendJson(res, 200, { ...cachedEntry.data, cached: true, stale: true });
+        return;
+      }
+      sendJson(res, 502, {
+        error: `获取 ${source} 数据失败`,
         detail: error?.message || 'Unknown error',
       });
     }

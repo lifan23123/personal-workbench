@@ -17,10 +17,22 @@ const formatCount = (num) => {
     : String(num);
 };
 
-const buildEmailHtml = ({ date, items, workbenchUrl }) => {
+const buildEmailHtml = ({ date, items, workbenchUrl, watchKeywords = [] }) => {
   const rows = items
     .map((repo) => {
       const desc = escapeHtml(repo.descriptionZh || repo.description);
+      const haystack = `${repo.fullName} ${repo.description} ${
+        repo.descriptionZh || ''
+      }`.toLowerCase();
+      const matched = watchKeywords.filter(
+        (kw) => kw && haystack.includes(kw.toLowerCase())
+      );
+      const radarBadge =
+        matched.length > 0
+          ? `<span style="display:inline-block;padding:2px 8px;border-radius:999px;background:#eff6ff;color:#2563eb;font-size:12px;font-weight:600;margin-left:6px;">关注: ${escapeHtml(
+              matched.join(', ')
+            )}</span>`
+          : '';
       const todayNum = repo.starsPeriod ?? repo.starsToday ?? 0;
       const todayBadge =
         todayNum > 0
@@ -43,7 +55,7 @@ const buildEmailHtml = ({ date, items, workbenchUrl }) => {
               )}" style="color:#0f172a;font-size:15px;font-weight:700;text-decoration:none;">${escapeHtml(
         repo.fullName
       )}</a>
-              <span style="margin-left:8px;">${todayBadge}</span>
+              <span style="margin-left:8px;">${todayBadge}${radarBadge}</span>
             </div>
             <div style="color:#475569;font-size:13px;line-height:1.55;margin-bottom:8px;">
               ${desc}
@@ -151,7 +163,14 @@ export const sendEmailDigest = async ({
     process.env.WORKBENCH_URL ||
     'https://lifan23123.github.io/personal-workbench/';
 
-  const html = buildEmailHtml({ date, items, workbenchUrl });
+  const html = buildEmailHtml({
+    date,
+    items,
+    workbenchUrl,
+    watchKeywords: Array.isArray(settings.watchKeywords)
+      ? settings.watchKeywords
+      : [],
+  });
   const text = buildEmailText({ date, items, workbenchUrl });
 
   if (dryRun) {
