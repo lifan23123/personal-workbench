@@ -650,7 +650,7 @@ body {
 }
 
 .text-input {
-  flex: 1 1 240px;
+  inline-size: 100%;
   min-inline-size: 0;
   padding: 0.52rem 0.75rem;
   border: 1px solid var(--border-color);
@@ -659,6 +659,11 @@ body {
   color: var(--text-primary);
   font: inherit;
   font-size: 0.875rem;
+}
+
+.field-inline .text-input {
+  flex: 1 1 240px;
+  inline-size: auto;
 }
 
 .text-input:focus {
