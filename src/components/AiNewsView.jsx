@@ -48,14 +48,24 @@ const translateBrowserToZh = async (text) => {
   }
 };
 
-const fetchStaticSearchFallback = async () => {
-  const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)
+const TIME_RANGES = [
+  { id: 'daily', label: '每日', periodText: '今日', daysAgo: 7 },
+  { id: 'weekly', label: '每周', periodText: '本周', daysAgo: 14 },
+  { id: 'monthly', label: '每月', periodText: '本月', daysAgo: 30 },
+];
+
+const fetchStaticSearchFallback = async (since = 'daily') => {
+  const rangeMeta =
+    TIME_RANGES.find((r) => r.id === since) || TIME_RANGES[0];
+  const sinceDate = new Date(
+    Date.now() - rangeMeta.daysAgo * 24 * 60 * 60 * 1000
+  )
     .toISOString()
     .slice(0, 10);
-  const query = `(topic:ai OR topic:llm OR topic:ai-agents OR "AI agent") pushed:>=${since}`;
+  const query = `(topic:ai OR topic:llm OR topic:ai-agents OR "AI agent") pushed:>=${sinceDate}`;
   const url = `https://api.github.com/search/repositories?q=${encodeURIComponent(
     query
-  )}&sort=stars&order=desc&per_page=10`;
+  )}&sort=stars&order=desc&per_page=20`;
 
   const response = await fetch(url, {
     headers: { Accept: 'application/vnd.github+json' },
@@ -64,7 +74,7 @@ const fetchStaticSearchFallback = async () => {
     throw new Error(`GitHub API 请求失败 (${response.status})`);
   }
   const data = await response.json();
-  const rawItems = (data.items || []).slice(0, 10);
+  const rawItems = (data.items || []).slice(0, 20);
   const items = await Promise.all(
     rawItems.map(async (repo, idx) => {
       const description = repo.description || '暂无项目简介';
@@ -82,6 +92,7 @@ const fetchStaticSearchFallback = async () => {
         stars: repo.stargazers_count || 0,
         forks: repo.forks_count || 0,
         starsToday: 0,
+        starsPeriod: 0,
         source: 'github-search-browser',
       };
     })
@@ -90,6 +101,7 @@ const fetchStaticSearchFallback = async () => {
   return {
     date: new Date().toISOString().slice(0, 10),
     updatedAt: new Date().toISOString(),
+    since,
     count: items.length,
     sourceSummary: 'GitHub Search API (浏览器直连)',
     items,
@@ -97,71 +109,107 @@ const fetchStaticSearchFallback = async () => {
 };
 
 export const AiNewsView = () => {
-  const [payload, setPayload] = useState(null);
+  const [since, setSince] = useState('daily');
+  const [payloadByRange, setPayloadByRange] = useState({});
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
-  const [dataMode, setDataMode] = useState('');
+  const [dataModeByRange, setDataModeByRange] = useState({});
   const [searchText, setSearchText] = useState('');
   const [selectedLang, setSelectedLang] = useState('全部');
 
-  const loadTrending = useCallback(async (forceRefresh = false) => {
-    if (forceRefresh) {
-      setRefreshing(true);
-    } else {
-      setLoading(true);
-    }
-    setError('');
+  const currentRange =
+    TIME_RANGES.find((r) => r.id === since) || TIME_RANGES[0];
+  const payload = payloadByRange[since] || null;
+  const dataMode = dataModeByRange[since] || '';
 
-    // 1. 优先尝试本地 Node.js 后端 /api/ai-trending
-    try {
-      const apiUrl = forceRefresh
-        ? '/api/ai-trending?refresh=1'
-        : '/api/ai-trending';
-      const res = await fetch(apiUrl, { signal: AbortSignal.timeout(15000) });
-      const contentType = res.headers.get('content-type') || '';
-      if (res.ok && contentType.includes('application/json')) {
-        const json = await res.json();
-        if (Array.isArray(json.items)) {
-          setPayload(json);
-          setDataMode(json.cached ? '本地服务（缓存）' : '本地服务（实时）');
-          setLoading(false);
-          setRefreshing(false);
-          return;
-        }
-      }
-    } catch {
-      // 本地 API 不可用时，平滑降级到静态快照或浏览器直连
-    }
-
-    // 2. 静态托管环境（如 GitHub Pages）：初始加载读每日构建生成的静态快照，手动刷新走 GitHub Search API
-    try {
+  const loadTrending = useCallback(
+    async (targetSince = 'daily', forceRefresh = false) => {
       if (forceRefresh) {
-        const liveData = await fetchStaticSearchFallback();
-        setPayload(liveData);
-        setDataMode('GitHub Search API');
+        setRefreshing(true);
       } else {
-        const snapshotRes = await fetch('./data/ai-trending.json', {
-          cache: 'no-cache',
-        });
-        if (!snapshotRes.ok) {
-          throw new Error('静态数据快照加载失败');
-        }
-        const snapshotJson = await snapshotRes.json();
-        setPayload(snapshotJson);
-        setDataMode('每日构建快照');
+        setLoading(true);
       }
-    } catch (err) {
-      setError(err?.message || '加载失败，请稍后重试');
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, []);
+      setError('');
+
+      // 1. 优先尝试本地 Node.js 后端 /api/ai-trending?since=...
+      try {
+        const apiUrl = forceRefresh
+          ? `/api/ai-trending?since=${targetSince}&refresh=1`
+          : `/api/ai-trending?since=${targetSince}`;
+        const res = await fetch(apiUrl, { signal: AbortSignal.timeout(20000) });
+        const contentType = res.headers.get('content-type') || '';
+        if (res.ok && contentType.includes('application/json')) {
+          const json = await res.json();
+          if (Array.isArray(json.items)) {
+            setPayloadByRange((prev) => ({ ...prev, [targetSince]: json }));
+            setDataModeByRange((prev) => ({
+              ...prev,
+              [targetSince]: json.cached ? '本地服务（缓存）' : '本地服务（实时）',
+            }));
+            setLoading(false);
+            setRefreshing(false);
+            return;
+          }
+        }
+      } catch {
+        // 本地 API 不可用时，平滑降级到静态快照或浏览器直连
+      }
+
+      // 2. 静态托管环境（如 GitHub Pages）
+      try {
+        if (forceRefresh) {
+          const liveData = await fetchStaticSearchFallback(targetSince);
+          setPayloadByRange((prev) => ({ ...prev, [targetSince]: liveData }));
+          setDataModeByRange((prev) => ({
+            ...prev,
+            [targetSince]: 'GitHub Search API',
+          }));
+        } else {
+          const snapshotRes = await fetch('./data/ai-trending.json', {
+            cache: 'no-cache',
+          });
+          if (!snapshotRes.ok) {
+            throw new Error('静态数据快照加载失败');
+          }
+          const snapshotJson = await snapshotRes.json();
+          if (snapshotJson?.ranges) {
+            setPayloadByRange((prev) => ({
+              ...prev,
+              ...snapshotJson.ranges,
+            }));
+            setDataModeByRange((prev) => ({
+              ...prev,
+              daily: '每日构建快照',
+              weekly: '每日构建快照',
+              monthly: '每日构建快照',
+            }));
+          } else {
+            setPayloadByRange((prev) => ({
+              ...prev,
+              [targetSince]: snapshotJson,
+            }));
+            setDataModeByRange((prev) => ({
+              ...prev,
+              [targetSince]: '每日构建快照',
+            }));
+          }
+        }
+      } catch (err) {
+        setError(err?.message || '加载失败，请稍后重试');
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    []
+  );
 
   useEffect(() => {
-    loadTrending(false);
-  }, [loadTrending]);
+    if (!payloadByRange[since]) {
+      loadTrending(since, false);
+    }
+  }, [since, payloadByRange, loadTrending]);
 
   const items = payload?.items || [];
 
@@ -195,12 +243,12 @@ export const AiNewsView = () => {
       <header className="page-header">
         <div>
           <h1 id="ai-news-heading" className="page-title">
-            AI 前沿资讯 · 每日 GitHub Top 10
+            AI 前沿资讯 · GitHub {currentRange.label} Top 20
           </h1>
           <div className="page-meta">
             <span className="meta-pill">
               <Flame size={13} aria-hidden="true" />
-              {payload?.date || '今日'} 热门 AI 开源项目
+              {payload?.date || '今日'} {currentRange.label}热门 AI 开源项目
             </span>
             {dataMode && <span className="meta-pill">模式：{dataMode}</span>}
             {payload?.updatedAt && (
@@ -209,19 +257,39 @@ export const AiNewsView = () => {
           </div>
         </div>
 
-        <button
-          type="button"
-          className="icon-btn primary"
-          onClick={() => loadTrending(true)}
-          disabled={loading || refreshing}
-        >
-          <RefreshCw
-            size={16}
-            className={refreshing ? 'spin' : ''}
-            aria-hidden="true"
-          />
-          <span>{refreshing ? '刷新中...' : '立即刷新'}</span>
-        </button>
+        <div className="header-actions">
+          <div className="range-tabs" role="tablist" aria-label="时间维度">
+            {TIME_RANGES.map((range) => (
+              <button
+                key={range.id}
+                type="button"
+                role="tab"
+                className="range-tab"
+                aria-selected={since === range.id}
+                onClick={() => {
+                  setSince(range.id);
+                  setSelectedLang('全部');
+                }}
+              >
+                {range.label}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            className="icon-btn primary"
+            onClick={() => loadTrending(since, true)}
+            disabled={loading || refreshing}
+          >
+            <RefreshCw
+              size={16}
+              className={refreshing ? 'spin' : ''}
+              aria-hidden="true"
+            />
+            <span>{refreshing ? '刷新中...' : '立即刷新'}</span>
+          </button>
+        </div>
       </header>
 
       <div className="toolbar">
@@ -252,17 +320,17 @@ export const AiNewsView = () => {
         </div>
       </div>
 
-      {loading ? (
+      {loading && !payload ? (
         <div className="state-box" role="status">
-          正在获取今日 GitHub 最热门的 10 个 AI 项目...
+          正在获取{currentRange.label} GitHub 最热门的 20 个 AI 项目...
         </div>
-      ) : error ? (
+      ) : error && !payload ? (
         <div className="state-box" role="alert">
           <p style={{ marginBlockStart: 0 }}>{error}</p>
           <button
             type="button"
             className="icon-btn"
-            onClick={() => loadTrending(true)}
+            onClick={() => loadTrending(since, true)}
           >
             重新加载
           </button>
@@ -294,10 +362,16 @@ export const AiNewsView = () => {
                   </a>
                 </div>
 
-                {repo.starsToday > 0 && (
-                  <span className="today-badge" title="今日新增 Star">
+                {(repo.starsPeriod ?? repo.starsToday) > 0 && (
+                  <span
+                    className="today-badge"
+                    title={`${currentRange.periodText}新增 Star`}
+                  >
                     <Flame size={12} aria-hidden="true" />+
-                    {repo.starsToday.toLocaleString('zh-CN')} today
+                    {(repo.starsPeriod ?? repo.starsToday).toLocaleString(
+                      'zh-CN'
+                    )}{' '}
+                    {currentRange.periodText}
                   </span>
                 )}
               </div>

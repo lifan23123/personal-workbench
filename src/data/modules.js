@@ -2,8 +2,8 @@ export const WORKBENCH_MODULES = [
   {
     id: 'ai-news',
     name: 'AI 前沿资讯',
-    description: '每日 GitHub 最热门的 10 个 AI 开源项目',
-    badge: 'Top 10',
+    description: '每日 / 每周 / 每月 GitHub 最热门的 20 个 AI 开源项目',
+    badge: 'Top 20',
     status: 'active',
     iconName: 'Sparkles',
   },

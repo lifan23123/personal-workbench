@@ -92,8 +92,10 @@ const parseGitHubTrendingHtml = (html, sourceLabel) => {
     );
     const forks = forksMatch ? parseCompactNumber(stripTags(forksMatch[1])) : 0;
 
-    const todayMatch = article.match(/([\d,]+)\s+stars\s+today/i);
-    const starsToday = todayMatch ? parseCompactNumber(todayMatch[1]) : 0;
+    const periodMatch = article.match(
+      /([\d,]+)\s+stars\s+(?:today|this\s+week|this\s+month)/i
+    );
+    const starsPeriod = periodMatch ? parseCompactNumber(periodMatch[1]) : 0;
 
     items.push({
       fullName,
@@ -105,7 +107,8 @@ const parseGitHubTrendingHtml = (html, sourceLabel) => {
       languageColor,
       stars,
       forks,
-      starsToday,
+      starsToday: starsPeriod,
+      starsPeriod,
       topics: [],
       source: sourceLabel,
     });
@@ -141,7 +144,7 @@ const fetchGitHubSearchAiRepos = async (daysAgo = 7) => {
   const query = `(topic:ai OR topic:llm OR topic:ai-agents OR topic:machine-learning OR "AI agent" OR "large language model") pushed:>=${since}`;
   const apiUrl = `https://api.github.com/search/repositories?q=${encodeURIComponent(
     query
-  )}&sort=stars&order=desc&per_page=25`;
+  )}&sort=stars&order=desc&per_page=35`;
 
   const headers = {
     Accept: 'application/vnd.github+json',
@@ -223,7 +226,33 @@ const translateToZh = async (text) => {
   }
 };
 
-export const fetchDailyTopAiRepos = async () => {
+const VALID_RANGES = new Set(['daily', 'weekly', 'monthly']);
+const RANGE_DAYS = {
+  daily: 7,
+  weekly: 14,
+  monthly: 30,
+};
+const TOP_LIMIT = 20;
+
+const translateWithCache = async (text, translationCache) => {
+  if (!text || text === '暂无项目简介' || /[\u4e00-\u9fa5]/.test(text)) {
+    return text || '暂无项目简介';
+  }
+  if (translationCache?.has(text)) {
+    return translationCache.get(text);
+  }
+  const translated = await translateToZh(text);
+  if (translationCache) {
+    translationCache.set(text, translated);
+  }
+  return translated;
+};
+
+export const fetchTopAiReposByRange = async (
+  rawSince = 'daily',
+  translationCache = new Map()
+) => {
+  const since = VALID_RANGES.has(rawSince) ? rawSince : 'daily';
   const seen = new Set();
   const collected = [];
   const errors = [];
@@ -237,16 +266,19 @@ export const fetchDailyTopAiRepos = async () => {
     }
   };
 
-  // 1. 主数据源：GitHub Trending 每日总榜 + Python 日榜（AI 集中度最高）
+  // 1. 主数据源：GitHub Trending（总榜 + Python + TypeScript）
   const trendingTargets = [
-    { url: 'https://github.com/trending?since=daily', label: 'trending-daily' },
     {
-      url: 'https://github.com/trending/python?since=daily',
-      label: 'trending-python',
+      url: `https://github.com/trending?since=${since}`,
+      label: `trending-${since}`,
     },
     {
-      url: 'https://github.com/trending/typescript?since=daily',
-      label: 'trending-ts',
+      url: `https://github.com/trending/python?since=${since}`,
+      label: `trending-python-${since}`,
+    },
+    {
+      url: `https://github.com/trending/typescript?since=${since}`,
+      label: `trending-ts-${since}`,
     },
   ];
 
@@ -263,37 +295,63 @@ export const fetchDailyTopAiRepos = async () => {
     }
   }
 
-  // 按今日新增 Star 降序排列 Trending 结果
-  collected.sort((a, b) => b.starsToday - a.starsToday || b.stars - a.stars);
+  // 按周期新增 Star 降序排列 Trending 结果
+  collected.sort(
+    (a, b) =>
+      (b.starsPeriod ?? b.starsToday) - (a.starsPeriod ?? a.starsToday) ||
+      b.stars - a.stars
+  );
 
-  // 2. 若不足 10 条，通过 GitHub Search API 补齐最近高热 AI 仓库
-  if (collected.length < 10) {
+  // 2. 若不足 20 条，通过 GitHub Search API 补齐对应周期高热 AI 仓库
+  if (collected.length < TOP_LIMIT) {
     try {
-      const searchItems = await fetchGitHubSearchAiRepos(7);
+      const searchItems = await fetchGitHubSearchAiRepos(RANGE_DAYS[since]);
       addUnique(searchItems);
     } catch (err) {
       errors.push(err?.message || 'Search API error');
     }
   }
 
-  const top10 = await Promise.all(
-    collected.slice(0, 10).map(async (item, idx) => ({
+  const topList = await Promise.all(
+    collected.slice(0, TOP_LIMIT).map(async (item, idx) => ({
       rank: idx + 1,
       ...item,
-      descriptionZh: await translateToZh(item.description),
+      descriptionZh: await translateWithCache(item.description, translationCache),
     }))
   );
 
   return {
     date: new Date().toISOString().slice(0, 10),
     updatedAt: new Date().toISOString(),
-    count: top10.length,
-    sourceSummary:
-      top10.some((i) => i.source.startsWith('trending'))
-        ? 'GitHub Trending Daily + Search API'
-        : 'GitHub Search API',
+    since,
+    count: topList.length,
+    sourceSummary: topList.some((i) => i.source.startsWith('trending'))
+      ? `GitHub Trending (${since}) + Search API`
+      : 'GitHub Search API',
     warnings: errors,
-    items: top10,
+    items: topList,
+  };
+};
+
+export const fetchDailyTopAiRepos = () => fetchTopAiReposByRange('daily');
+
+export const fetchAllTopAiRepos = async () => {
+  const translationCache = new Map();
+  const [daily, weekly, monthly] = await Promise.all([
+    fetchTopAiReposByRange('daily', translationCache),
+    fetchTopAiReposByRange('weekly', translationCache),
+    fetchTopAiReposByRange('monthly', translationCache),
+  ]);
+
+  return {
+    date: daily.date,
+    updatedAt: new Date().toISOString(),
+    limit: TOP_LIMIT,
+    ranges: {
+      daily,
+      weekly,
+      monthly,
+    },
   };
 };
 
@@ -310,11 +368,11 @@ if (isMainModule) {
       : resolve('public/data/ai-trending.json');
 
   try {
-    const payload = await fetchDailyTopAiRepos();
+    const payload = await fetchAllTopAiRepos();
     await mkdir(dirname(outPath), { recursive: true });
     await writeFile(outPath, JSON.stringify(payload, null, 2), 'utf8');
     console.log(
-      `[fetch-ai-trending] Saved ${payload.count} AI repos to ${outPath}`
+      `[fetch-ai-trending] Saved daily(${payload.ranges.daily.count})/weekly(${payload.ranges.weekly.count})/monthly(${payload.ranges.monthly.count}) AI repos to ${outPath}`
     );
   } catch (error) {
     console.error('[fetch-ai-trending] Failed:', error);

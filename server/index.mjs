@@ -2,7 +2,7 @@ import http from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { fetchDailyTopAiRepos } from '../scripts/fetch-ai-trending.mjs';
+import { fetchTopAiReposByRange } from '../scripts/fetch-ai-trending.mjs';
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url));
 const ROOT_DIR = resolve(__dirname, '..');
@@ -21,10 +21,7 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon',
 };
 
-let cache = {
-  timestamp: 0,
-  data: null,
-};
+const rangeCache = new Map();
 
 const sendJson = (res, statusCode, data) => {
   res.writeHead(statusCode, {
@@ -88,25 +85,30 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (url.pathname === '/api/ai-trending') {
+    const rawSince = url.searchParams.get('since') || 'daily';
+    const since = ['daily', 'weekly', 'monthly'].includes(rawSince)
+      ? rawSince
+      : 'daily';
     const forceRefresh = url.searchParams.get('refresh') === '1';
+    const cachedEntry = rangeCache.get(since);
     const isCacheValid =
-      cache.data && Date.now() - cache.timestamp < CACHE_TTL_MS;
+      cachedEntry && Date.now() - cachedEntry.timestamp < CACHE_TTL_MS;
 
     if (!forceRefresh && isCacheValid) {
-      sendJson(res, 200, { ...cache.data, cached: true });
+      sendJson(res, 200, { ...cachedEntry.data, cached: true });
       return;
     }
 
     try {
-      const data = await fetchDailyTopAiRepos();
+      const data = await fetchTopAiReposByRange(since);
       if (data.items.length > 0) {
-        cache = { timestamp: Date.now(), data };
+        rangeCache.set(since, { timestamp: Date.now(), data });
       }
       sendJson(res, 200, { ...data, cached: false });
     } catch (error) {
-      if (cache.data) {
+      if (cachedEntry) {
         sendJson(res, 200, {
-          ...cache.data,
+          ...cachedEntry.data,
           cached: true,
           stale: true,
           warnings: [error?.message || 'Refresh failed, serving cached data'],

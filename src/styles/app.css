@@ -266,6 +266,46 @@ body {
   font-size: 0.76rem;
 }
 
+.header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.625rem;
+}
+
+.range-tabs {
+  display: inline-flex;
+  padding: 0.2rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-subtle);
+  gap: 0.2rem;
+}
+
+.range-tab {
+  padding: 0.38rem 0.8rem;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.range-tab:hover {
+  color: var(--text-primary);
+}
+
+.range-tab[aria-selected='true'] {
+  background-color: var(--bg-surface);
+  color: var(--accent);
+  font-weight: 650;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
 .toolbar {
   display: flex;
   flex-wrap: wrap;
