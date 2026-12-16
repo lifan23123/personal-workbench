@@ -1,6 +1,6 @@
 {
   "date": "2026-12-16",
-  "updatedAt": "2026-12-16T02:35:01.705Z",
+  "updatedAt": "2026-12-16T02:49:47.470Z",
   "count": 10,
   "sourceSummary": "GitHub Trending Daily + Search API",
   "warnings": [],
@@ -14,11 +14,12 @@
       "description": "Open-source AI video editor: edit your own footage, or create and remake any video with Claude Code, Codex or the free Studio app. Write HTML, render MP4. By HeyGen.",
       "language": "TypeScript",
       "languageColor": "#3178c6",
-      "stars": 106894,
-      "forks": 10093,
+      "stars": 106922,
+      "forks": 10094,
       "starsToday": 3193,
       "topics": [],
-      "source": "trending-daily"
+      "source": "trending-daily",
+      "descriptionZh": "开源 AI 视频编辑器：编辑您自己的素材，或者使用 Claude Code、Codex 或免费的 Studio 应用程序创建和重新制作任何视频。编写 HTML，渲染 MP4。作者：HeyGen。"
     },
     {
       "rank": 2,
@@ -29,11 +30,12 @@
       "description": "Autonomous Hacking Agent for Red Team",
       "language": "Python",
       "languageColor": "#3572A5",
-      "stars": 16248,
-      "forks": 2895,
+      "stars": 16281,
+      "forks": 2900,
       "starsToday": 1685,
       "topics": [],
-      "source": "trending-daily"
+      "source": "trending-daily",
+      "descriptionZh": "红队自主黑客代理"
     },
     {
       "rank": 3,
@@ -44,11 +46,12 @@
       "description": "Free, local plugin that keeps tool output out of your coding agent's context window. Sandbox and SQLite FTS5 search, 99% fewer bytes in context. Works with Claude Code, Codex, Pi, OMP, OpenCode, Gemini CLI, Copilot CLI and 4 more agents. Zero telemetry.",
       "language": "JavaScript",
       "languageColor": "#f1e05a",
-      "stars": 41244,
+      "stars": 41254,
       "forks": 2730,
       "starsToday": 968,
       "topics": [],
-      "source": "trending-daily"
+      "source": "trending-daily",
+      "descriptionZh": "免费的本地插件，可将工具输出保留在编码代理的上下文窗口之外。沙箱和 SQLite FTS5 搜索，上下文字节数减少 99%。可与 Claude Code、Codex、Pi、OMP、OpenCode、Gemini CLI、Copilot CLI 和另外 4 个代理配合使用。零遥测。"
     },
     {
       "rank": 4,
@@ -59,11 +62,12 @@
       "description": "Skills for Real Engineers. Straight from my .agents directory.",
       "language": "Shell",
       "languageColor": "#89e051",
-      "stars": 348396,
-      "forks": 29591,
+      "stars": 348410,
+      "forks": 29594,
       "starsToday": 953,
       "topics": [],
-      "source": "trending-daily"
+      "source": "trending-daily",
+      "descriptionZh": "真正工程师的技能。直接来自我的 .agents 目录。"
     },
     {
       "rank": 5,
@@ -74,11 +78,12 @@
       "description": "The agent that grows with you",
       "language": "Python",
       "languageColor": "#3572A5",
-      "stars": 273066,
-      "forks": 62573,
+      "stars": 273074,
+      "forks": 62574,
       "starsToday": 672,
       "topics": [],
-      "source": "trending-daily"
+      "source": "trending-daily",
+      "descriptionZh": "与您共同成长的代理商"
     },
     {
       "rank": 6,
@@ -89,11 +94,12 @@
       "description": "Use Claude Code, Codex, Antigravity, VSCode, Pi, and OpenCode (and 6 other harnesses) for free (1.3B+ free tokens) from your terminal, app, IDE, or phone, and now from the browser with native browser sessions (multi-harness + multi-model) like OpenClaw (voice supported + ToS friendly)",
       "language": "Python",
       "languageColor": "#3572A5",
-      "stars": 80471,
-      "forks": 12495,
+      "stars": 80472,
+      "forks": 12496,
       "starsToday": 651,
       "topics": [],
-      "source": "trending-python"
+      "source": "trending-python",
+      "descriptionZh": "从您的终端、应用程序、IDE 或手机免费使用 Claude Code、Codex、Antigravity、VSCode、Pi 和 OpenCode（以及其他 6 个工具）（1.3B+ 免费代币），现在可以从具有本机浏览器会话（多工具 + 多模型）的浏览器（如 OpenClaw）（支持语音 + ToS 友好）使用"
     },
     {
       "rank": 7,
@@ -104,11 +110,12 @@
       "description": "An agentic skills framework & software development methodology that works.",
       "language": "Shell",
       "languageColor": "#89e051",
-      "stars": 338577,
-      "forks": 30209,
+      "stars": 338584,
+      "forks": 30210,
       "starsToday": 588,
       "topics": [],
-      "source": "trending-daily"
+      "source": "trending-daily",
+      "descriptionZh": "有效的代理技能框架和软件开发方法。"
     },
     {
       "rank": 8,
@@ -119,11 +126,12 @@
       "description": "Shannon is an AI pentester for web applications and APIs. It analyzes your source code, identifies attack vectors, and executes real exploits to prove vulnerabilities before they reach production.",
       "language": "TypeScript",
       "languageColor": "#3178c6",
-      "stars": 54457,
-      "forks": 6661,
+      "stars": 54462,
+      "forks": 6663,
       "starsToday": 489,
       "topics": [],
-      "source": "trending-ts"
+      "source": "trending-ts",
+      "descriptionZh": "Shannon 是一位针对 Web 应用程序和 API 的 AI 渗透测试人员。它会分析您的源代码，识别攻击向量，并执行真正的漏洞利用，以在漏洞到达生产环境之前证明它们。"
     },
     {
       "rank": 9,
@@ -134,11 +142,12 @@
       "description": "Skills Catalog for Codex",
       "language": "Python",
       "languageColor": "#3572A5",
-      "stars": 30255,
+      "stars": 30256,
       "forks": 2250,
       "starsToday": 460,
       "topics": [],
-      "source": "trending-python"
+      "source": "trending-python",
+      "descriptionZh": "法典技能目录"
     },
     {
       "rank": 10,
@@ -150,10 +159,11 @@
       "language": "TypeScript",
       "languageColor": "#3178c6",
       "stars": 122208,
-      "forks": 20423,
+      "forks": 20424,
       "starsToday": 265,
       "topics": [],
-      "source": "trending-ts"
+      "source": "trending-ts",
+      "descriptionZh": "每个人都用它来管理工作中的座席的开源应用程序"
     }
   ]
 }

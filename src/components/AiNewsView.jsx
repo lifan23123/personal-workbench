@@ -28,6 +28,26 @@ const formatTime = (isoString) => {
   });
 };
 
+const translateBrowserToZh = async (text) => {
+  if (!text || text === '暂无项目简介' || /[\u4e00-\u9fa5]/.test(text)) {
+    return text || '暂无项目简介';
+  }
+  try {
+    const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(
+      text.slice(0, 500)
+    )}&langpair=en|zh-CN`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(4500) });
+    if (!res.ok) return text;
+    const data = await res.json();
+    const translated = data?.responseData?.translatedText;
+    return translated && data?.responseStatus === 200
+      ? translated.trim()
+      : text;
+  } catch {
+    return text;
+  }
+};
+
 const fetchStaticSearchFallback = async () => {
   const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)
     .toISOString()
@@ -44,20 +64,28 @@ const fetchStaticSearchFallback = async () => {
     throw new Error(`GitHub API 请求失败 (${response.status})`);
   }
   const data = await response.json();
-  const items = (data.items || []).slice(0, 10).map((repo, idx) => ({
-    rank: idx + 1,
-    fullName: repo.full_name,
-    owner: repo.owner?.login || repo.full_name.split('/')[0],
-    name: repo.name,
-    url: repo.html_url,
-    description: repo.description || '暂无项目简介',
-    language: repo.language || 'Unknown',
-    languageColor: '#8b949e',
-    stars: repo.stargazers_count || 0,
-    forks: repo.forks_count || 0,
-    starsToday: 0,
-    source: 'github-search-browser',
-  }));
+  const rawItems = (data.items || []).slice(0, 10);
+  const items = await Promise.all(
+    rawItems.map(async (repo, idx) => {
+      const description = repo.description || '暂无项目简介';
+      const descriptionZh = await translateBrowserToZh(description);
+      return {
+        rank: idx + 1,
+        fullName: repo.full_name,
+        owner: repo.owner?.login || repo.full_name.split('/')[0],
+        name: repo.name,
+        url: repo.html_url,
+        description,
+        descriptionZh,
+        language: repo.language || 'Unknown',
+        languageColor: '#8b949e',
+        stars: repo.stargazers_count || 0,
+        forks: repo.forks_count || 0,
+        starsToday: 0,
+        source: 'github-search-browser',
+      };
+    })
+  );
 
   return {
     date: new Date().toISOString().slice(0, 10),
@@ -155,6 +183,7 @@ export const AiNewsView = () => {
       if (!kw) return true;
       return (
         item.fullName.toLowerCase().includes(kw) ||
+        (item.descriptionZh || '').toLowerCase().includes(kw) ||
         (item.description || '').toLowerCase().includes(kw) ||
         (item.language || '').toLowerCase().includes(kw)
       );
@@ -273,8 +302,15 @@ export const AiNewsView = () => {
                 )}
               </div>
 
-              <p className="repo-desc" title={repo.description}>
-                {repo.description}
+              <p
+                className="repo-desc"
+                title={
+                  repo.descriptionZh && repo.descriptionZh !== repo.description
+                    ? `原文：${repo.description}`
+                    : repo.description
+                }
+              >
+                {repo.descriptionZh || repo.description}
               </p>
 
               <div className="repo-stats">

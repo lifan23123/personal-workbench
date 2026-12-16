@@ -180,6 +180,49 @@ const fetchGitHubSearchAiRepos = async (daysAgo = 7) => {
   }));
 };
 
+const translateWithGoogle = async (text) => {
+  const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=zh-CN&dt=t&q=${encodeURIComponent(
+    text
+  )}`;
+  const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
+  if (!res.ok) throw new Error(`Google translate HTTP ${res.status}`);
+  const data = await res.json();
+  const translated = Array.isArray(data?.[0])
+    ? data[0].map((part) => part?.[0] || '').join('')
+    : '';
+  if (!translated) throw new Error('Empty Google translate response');
+  return translated.trim();
+};
+
+const translateWithMyMemory = async (text) => {
+  const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(
+    text.slice(0, 500)
+  )}&langpair=en|zh-CN`;
+  const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+  if (!res.ok) throw new Error(`MyMemory HTTP ${res.status}`);
+  const data = await res.json();
+  const translated = data?.responseData?.translatedText;
+  if (!translated || data?.responseStatus !== 200) {
+    throw new Error('Invalid MyMemory response');
+  }
+  return translated.trim();
+};
+
+const translateToZh = async (text) => {
+  if (!text || text === '暂无项目简介' || /[\u4e00-\u9fa5]/.test(text)) {
+    return text || '暂无项目简介';
+  }
+  try {
+    return await translateWithGoogle(text);
+  } catch {
+    try {
+      return await translateWithMyMemory(text);
+    } catch {
+      return text;
+    }
+  }
+};
+
 export const fetchDailyTopAiRepos = async () => {
   const seen = new Set();
   const collected = [];
@@ -233,10 +276,13 @@ export const fetchDailyTopAiRepos = async () => {
     }
   }
 
-  const top10 = collected.slice(0, 10).map((item, idx) => ({
-    rank: idx + 1,
-    ...item,
-  }));
+  const top10 = await Promise.all(
+    collected.slice(0, 10).map(async (item, idx) => ({
+      rank: idx + 1,
+      ...item,
+      descriptionZh: await translateToZh(item.description),
+    }))
+  );
 
   return {
     date: new Date().toISOString().slice(0, 10),
