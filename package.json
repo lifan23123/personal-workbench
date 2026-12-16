@@ -1,0 +1,25 @@
+{
+  "name": "personal-workbench",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently -k -n SERVER,WEB -c cyan,magenta \"node server/index.mjs\" \"vite\"",
+    "dev:web": "vite",
+    "dev:server": "node server/index.mjs",
+    "fetch:ai": "node scripts/fetch-ai-trending.mjs --out public/data/ai-trending.json",
+    "build": "vite build",
+    "preview": "vite preview",
+    "start": "node server/index.mjs --serve"
+  },
+  "dependencies": {
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.4.1",
+    "concurrently": "^9.1.2",
+    "vite": "^6.2.0"
+  }
+}

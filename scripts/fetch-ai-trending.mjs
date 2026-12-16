@@ -1,0 +1,277 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const AI_KEYWORD_REGEX =
+  /\b(ai|agi|llm|llms|gpt|chatgpt|openai|claude|anthropic|gemini|deepseek|qwen|llama|mistral|ollama|vllm|rag|agent|agents|agentic|mcp|langchain|langgraph|autogen|crewai|dify|transformer|transformers|diffusion|stable-diffusion|comfyui|flux|tts|asr|whisper|ocr|embedding|embeddings|vector|vectordb|finetune|fine-tuning|lora|rlhf|multimodal|vision|vlm|neural|deep-learning|machine-learning|pytorch|tensorflow|huggingface|onnx|cuda|inference|copilot|reasoning|neural-network|aigc|generative)\b/i;
+
+const AI_ZH_REGEX =
+  /人工智能|大模型|语言模型|智能体|多模态|机器学习|深度学习|向量数据库|语音合成|推理框架|微调/;
+
+const LANGUAGE_COLORS = {
+  Python: '#3572A5',
+  TypeScript: '#3178c6',
+  JavaScript: '#f1e05a',
+  Rust: '#dea584',
+  Go: '#00ADD8',
+  'C++': '#f34b7d',
+  C: '#555555',
+  Jupyter: '#DA5B0B',
+  'Jupyter Notebook': '#DA5B0B',
+  Shell: '#89e051',
+  Java: '#b07219',
+  Swift: '#F05138',
+  Kotlin: '#A97BFF',
+  HTML: '#e34c26',
+  CSS: '#563d7c',
+};
+
+const decodeHtmlEntities = (str) =>
+  str
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&#x27;/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+
+const stripTags = (html) => decodeHtmlEntities(html.replace(/<[^>]*>/g, ' '));
+
+const parseCompactNumber = (text) => {
+  const cleaned = text.replace(/,/g, '').trim();
+  const num = Number.parseInt(cleaned, 10);
+  return Number.isNaN(num) ? 0 : num;
+};
+
+const isAiRelatedRepo = (repo) => {
+  const haystack = [
+    repo.fullName,
+    repo.description || '',
+    ...(repo.topics || []),
+  ].join(' ');
+  return AI_KEYWORD_REGEX.test(haystack) || AI_ZH_REGEX.test(haystack);
+};
+
+const parseGitHubTrendingHtml = (html, sourceLabel) => {
+  const articles = html.match(/<article class="Box-row"[\s\S]*?<\/article>/g) || [];
+  const items = [];
+
+  for (const article of articles) {
+    const repoMatch = article.match(
+      /<h2[^>]*>[\s\S]*?<a[^>]*href="\/([^/"]+\/[^/"]+)"[^>]*>/
+    );
+    if (!repoMatch) continue;
+
+    const fullName = repoMatch[1].trim();
+    const [owner, name] = fullName.split('/');
+
+    const descMatch = article.match(/<p class="col-9[^"]*"[^>]*>([\s\S]*?)<\/p>/);
+    const description = descMatch ? stripTags(descMatch[1]) : '';
+
+    const langMatch = article.match(
+      /itemprop="programmingLanguage"[^>]*>([\s\S]*?)<\/span>/
+    );
+    const language = langMatch ? stripTags(langMatch[1]) : 'Unknown';
+
+    const colorMatch = article.match(
+      /class="repo-language-color"[^>]*style="[^"]*background-color:\s*([^;"\s]+)/i
+    );
+    const languageColor = colorMatch
+      ? colorMatch[1]
+      : LANGUAGE_COLORS[language] || '#8b949e';
+
+    const starsMatch = article.match(
+      /href="\/[^"]+\/stargazers"[^>]*>[\s\S]*?<\/svg>([\s\S]*?)<\/a>/
+    );
+    const stars = starsMatch ? parseCompactNumber(stripTags(starsMatch[1])) : 0;
+
+    const forksMatch = article.match(
+      /href="\/[^"]+\/forks"[^>]*>[\s\S]*?<\/svg>([\s\S]*?)<\/a>/
+    );
+    const forks = forksMatch ? parseCompactNumber(stripTags(forksMatch[1])) : 0;
+
+    const todayMatch = article.match(/([\d,]+)\s+stars\s+today/i);
+    const starsToday = todayMatch ? parseCompactNumber(todayMatch[1]) : 0;
+
+    items.push({
+      fullName,
+      owner,
+      name,
+      url: `https://github.com/${fullName}`,
+      description: description || '暂无项目简介',
+      language,
+      languageColor,
+      stars,
+      forks,
+      starsToday,
+      topics: [],
+      source: sourceLabel,
+    });
+  }
+
+  return items;
+};
+
+const fetchTrendingPage = async (url, sourceLabel) => {
+  const response = await fetch(url, {
+    headers: {
+      'User-Agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      Accept: 'text/html,application/xhtml+xml',
+      'Accept-Language': 'en-US,en;q=0.9',
+    },
+    signal: AbortSignal.timeout(12000),
+  });
+
+  if (!response.ok) {
+    throw new Error(`Trending fetch failed (${response.status}) for ${url}`);
+  }
+
+  const html = await response.text();
+  return parseGitHubTrendingHtml(html, sourceLabel);
+};
+
+const fetchGitHubSearchAiRepos = async (daysAgo = 7) => {
+  const since = new Date(Date.now() - daysAgo * 24 * 60 * 60 * 1000)
+    .toISOString()
+    .slice(0, 10);
+
+  const query = `(topic:ai OR topic:llm OR topic:ai-agents OR topic:machine-learning OR "AI agent" OR "large language model") pushed:>=${since}`;
+  const apiUrl = `https://api.github.com/search/repositories?q=${encodeURIComponent(
+    query
+  )}&sort=stars&order=desc&per_page=25`;
+
+  const headers = {
+    Accept: 'application/vnd.github+json',
+    'User-Agent': 'personal-workbench-ai-news',
+  };
+
+  if (process.env.GITHUB_TOKEN) {
+    headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
+  }
+
+  const response = await fetch(apiUrl, {
+    headers,
+    signal: AbortSignal.timeout(12000),
+  });
+
+  if (!response.ok) {
+    throw new Error(`GitHub Search API failed (${response.status})`);
+  }
+
+  const data = await response.json();
+  const items = Array.isArray(data.items) ? data.items : [];
+
+  return items.map((repo) => ({
+    fullName: repo.full_name,
+    owner: repo.owner?.login || repo.full_name.split('/')[0],
+    name: repo.name,
+    url: repo.html_url,
+    description: repo.description || '暂无项目简介',
+    language: repo.language || 'Unknown',
+    languageColor: LANGUAGE_COLORS[repo.language] || '#8b949e',
+    stars: repo.stargazers_count || 0,
+    forks: repo.forks_count || 0,
+    starsToday: 0,
+    topics: Array.isArray(repo.topics) ? repo.topics.slice(0, 5) : [],
+    source: 'github-search',
+  }));
+};
+
+export const fetchDailyTopAiRepos = async () => {
+  const seen = new Set();
+  const collected = [];
+  const errors = [];
+
+  const addUnique = (list) => {
+    for (const item of list) {
+      if (!seen.has(item.fullName)) {
+        seen.add(item.fullName);
+        collected.push(item);
+      }
+    }
+  };
+
+  // 1. 主数据源：GitHub Trending 每日总榜 + Python 日榜（AI 集中度最高）
+  const trendingTargets = [
+    { url: 'https://github.com/trending?since=daily', label: 'trending-daily' },
+    {
+      url: 'https://github.com/trending/python?since=daily',
+      label: 'trending-python',
+    },
+    {
+      url: 'https://github.com/trending/typescript?since=daily',
+      label: 'trending-ts',
+    },
+  ];
+
+  const trendingResults = await Promise.allSettled(
+    trendingTargets.map((target) => fetchTrendingPage(target.url, target.label))
+  );
+
+  for (const res of trendingResults) {
+    if (res.status === 'fulfilled') {
+      const aiItems = res.value.filter(isAiRelatedRepo);
+      addUnique(aiItems);
+    } else {
+      errors.push(res.reason?.message || 'Trending fetch error');
+    }
+  }
+
+  // 按今日新增 Star 降序排列 Trending 结果
+  collected.sort((a, b) => b.starsToday - a.starsToday || b.stars - a.stars);
+
+  // 2. 若不足 10 条，通过 GitHub Search API 补齐最近高热 AI 仓库
+  if (collected.length < 10) {
+    try {
+      const searchItems = await fetchGitHubSearchAiRepos(7);
+      addUnique(searchItems);
+    } catch (err) {
+      errors.push(err?.message || 'Search API error');
+    }
+  }
+
+  const top10 = collected.slice(0, 10).map((item, idx) => ({
+    rank: idx + 1,
+    ...item,
+  }));
+
+  return {
+    date: new Date().toISOString().slice(0, 10),
+    updatedAt: new Date().toISOString(),
+    count: top10.length,
+    sourceSummary:
+      top10.some((i) => i.source.startsWith('trending'))
+        ? 'GitHub Trending Daily + Search API'
+        : 'GitHub Search API',
+    warnings: errors,
+    items: top10,
+  };
+};
+
+// CLI 执行支持：node scripts/fetch-ai-trending.mjs --out public/data/ai-trending.json
+const isMainModule =
+  process.argv[1] &&
+  resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isMainModule) {
+  const outIndex = process.argv.indexOf('--out');
+  const outPath =
+    outIndex !== -1 && process.argv[outIndex + 1]
+      ? resolve(process.argv[outIndex + 1])
+      : resolve('public/data/ai-trending.json');
+
+  try {
+    const payload = await fetchDailyTopAiRepos();
+    await mkdir(dirname(outPath), { recursive: true });
+    await writeFile(outPath, JSON.stringify(payload, null, 2), 'utf8');
+    console.log(
+      `[fetch-ai-trending] Saved ${payload.count} AI repos to ${outPath}`
+    );
+  } catch (error) {
+    console.error('[fetch-ai-trending] Failed:', error);
+    process.exitCode = 1;
+  }
+}
