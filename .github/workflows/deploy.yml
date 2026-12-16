@@ -42,6 +42,7 @@ jobs:
       - name: Send daily email digest (on schedule or manual trigger)
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         env:
+          EMAIL_DIGEST_ENABLED: ${{ vars.EMAIL_DIGEST_ENABLED || 'true' }}
           SMTP_HOST: ${{ secrets.SMTP_HOST }}
           SMTP_PORT: ${{ secrets.SMTP_PORT }}
           SMTP_USER: ${{ secrets.SMTP_USER }}

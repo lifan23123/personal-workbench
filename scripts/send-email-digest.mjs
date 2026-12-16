@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import nodemailer from 'nodemailer';
 
 const escapeHtml = (str) =>
@@ -107,8 +108,33 @@ const buildEmailText = ({ date, items, workbenchUrl }) => {
   return lines.join('\n');
 };
 
-const run = async () => {
-  const dryRun = process.argv.includes('--dry-run');
+const loadSettings = async () => {
+  try {
+    const raw = await readFile(resolve('config/settings.json'), 'utf8');
+    return JSON.parse(raw);
+  } catch {
+    return { emailDigestEnabled: true };
+  }
+};
+
+export const sendEmailDigest = async ({
+  dryRun = false,
+  ignoreDisabled = false,
+} = {}) => {
+  const settings = await loadSettings();
+  const envEnabled = process.env.EMAIL_DIGEST_ENABLED;
+  const isEnabled =
+    envEnabled !== undefined
+      ? envEnabled !== 'false'
+      : settings.emailDigestEnabled !== false;
+
+  if (!dryRun && !ignoreDisabled && !isEnabled) {
+    console.log(
+      '[email-digest] Paused: emailDigestEnabled is set to false.'
+    );
+    return { skipped: true, reason: 'disabled' };
+  }
+
   const dataPath = resolve('public/data/ai-trending.json');
   const raw = await readFile(dataPath, 'utf8');
   const payload = JSON.parse(raw);
@@ -117,7 +143,7 @@ const run = async () => {
   const items = Array.isArray(daily?.items) ? daily.items : [];
   if (items.length === 0) {
     console.log('[email-digest] No items found, skipping.');
-    return;
+    return { skipped: true, reason: 'empty' };
   }
 
   const date = daily.date || payload.date || new Date().toISOString().slice(0, 10);
@@ -132,7 +158,7 @@ const run = async () => {
     console.log(
       `[email-digest] Dry-run OK: generated digest for ${date} (${items.length} repos, html=${html.length} chars).`
     );
-    return;
+    return { dryRun: true, date, count: items.length };
   }
 
   const smtpUser = process.env.SMTP_USER;
@@ -141,12 +167,12 @@ const run = async () => {
     console.log(
       '[email-digest] Skipped: SMTP_USER or SMTP_PASS secret is not configured.'
     );
-    return;
+    return { skipped: true, reason: 'missing_credentials' };
   }
 
   const smtpHost = process.env.SMTP_HOST || 'smtp.qq.com';
   const smtpPort = Number.parseInt(process.env.SMTP_PORT || '465', 10);
-  const mailTo = process.env.MAIL_TO || smtpUser;
+  const mailTo = process.env.MAIL_TO || settings.mailTo || smtpUser;
 
   const transporter = nodemailer.createTransport({
     host: smtpHost,
@@ -167,9 +193,17 @@ const run = async () => {
   });
 
   console.log(`[email-digest] Sent successfully: ${info.messageId} -> ${mailTo}`);
+  return { sent: true, messageId: info.messageId, mailTo };
 };
 
-run().catch((err) => {
-  console.error('[email-digest] Failed:', err);
-  process.exitCode = 1;
-});
+const isMainModule =
+  process.argv[1] &&
+  resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isMainModule) {
+  const dryRun = process.argv.includes('--dry-run');
+  sendEmailDigest({ dryRun }).catch((err) => {
+    console.error('[email-digest] Failed:', err);
+    process.exitCode = 1;
+  });
+}

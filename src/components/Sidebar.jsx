@@ -5,6 +5,7 @@ import {
   Layers,
   Moon,
   NotebookPen,
+  Settings,
   Sparkles,
   Sun,
 } from 'lucide-react';
@@ -14,6 +15,7 @@ const ICON_MAP = {
   NotebookPen,
   Compass,
   CheckSquare,
+  Settings,
 };
 
 export const Sidebar = ({

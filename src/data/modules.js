@@ -31,4 +31,12 @@ export const WORKBENCH_MODULES = [
     status: 'planned',
     iconName: 'CheckSquare',
   },
+  {
+    id: 'settings',
+    name: '工作台设置',
+    description: '管理每日邮件推送开关、主题外观与数据源配置',
+    badge: '',
+    status: 'active',
+    iconName: 'Settings',
+  },
 ];

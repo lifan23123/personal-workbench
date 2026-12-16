@@ -1,12 +1,14 @@
 import http from 'node:http';
-import { readFile, stat } from 'node:fs/promises';
-import { extname, join, resolve } from 'node:path';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fetchTopAiReposByRange } from '../scripts/fetch-ai-trending.mjs';
+import { sendEmailDigest } from '../scripts/send-email-digest.mjs';
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url));
 const ROOT_DIR = resolve(__dirname, '..');
 const DIST_DIR = join(ROOT_DIR, 'dist');
+const SETTINGS_PATH = join(ROOT_DIR, 'config', 'settings.json');
 const PORT = Number.parseInt(process.env.PORT || '3001', 10);
 const SERVE_STATIC = process.argv.includes('--serve');
 const CACHE_TTL_MS = 30 * 60 * 1000;
@@ -30,6 +32,37 @@ const sendJson = (res, statusCode, data) => {
     'Cache-Control': 'no-store',
   });
   res.end(JSON.stringify(data));
+};
+
+const readBodyJson = async (req) => {
+  const chunks = [];
+  for await (const chunk of req) {
+    chunks.push(chunk);
+  }
+  const raw = Buffer.concat(chunks).toString('utf8');
+  return raw ? JSON.parse(raw) : {};
+};
+
+const readLocalSettings = async () => {
+  try {
+    const raw = await readFile(SETTINGS_PATH, 'utf8');
+    return JSON.parse(raw);
+  } catch {
+    return {
+      emailDigestEnabled: true,
+      mailTo: '',
+      scheduleTime: '08:30 (UTC+8)',
+    };
+  }
+};
+
+const writeLocalSettings = async (nextSettings) => {
+  await mkdir(dirname(SETTINGS_PATH), { recursive: true });
+  await writeFile(
+    SETTINGS_PATH,
+    `${JSON.stringify(nextSettings, null, 2)}\n`,
+    'utf8'
+  );
 };
 
 const serveStaticFile = async (reqPath, res) => {
@@ -73,7 +106,8 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'OPTIONS') {
     res.writeHead(204, {
       'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, OPTIONS',
+      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type',
     });
     res.end();
     return;
@@ -81,6 +115,49 @@ const server = http.createServer(async (req, res) => {
 
   if (url.pathname === '/api/health') {
     sendJson(res, 200, { ok: true, mode: 'local-server', now: new Date().toISOString() });
+    return;
+  }
+
+  if (url.pathname === '/api/settings') {
+    if (req.method === 'GET') {
+      const settings = await readLocalSettings();
+      sendJson(res, 200, { ...settings, mode: 'local' });
+      return;
+    }
+    if (req.method === 'POST') {
+      try {
+        const body = await readBodyJson(req);
+        const current = await readLocalSettings();
+        const updated = {
+          ...current,
+          emailDigestEnabled:
+            typeof body.emailDigestEnabled === 'boolean'
+              ? body.emailDigestEnabled
+              : current.emailDigestEnabled,
+          mailTo:
+            typeof body.mailTo === 'string'
+              ? body.mailTo.trim()
+              : current.mailTo,
+        };
+        await writeLocalSettings(updated);
+        sendJson(res, 200, { ...updated, saved: true });
+      } catch (error) {
+        sendJson(res, 400, { error: error?.message || 'Invalid JSON body' });
+      }
+      return;
+    }
+  }
+
+  if (url.pathname === '/api/notify-email' && req.method === 'POST') {
+    try {
+      const result = await sendEmailDigest({ ignoreDisabled: true });
+      sendJson(res, 200, result);
+    } catch (error) {
+      sendJson(res, 500, {
+        error: '邮件发送失败',
+        detail: error?.message || 'Unknown error',
+      });
+    }
     return;
   }
 

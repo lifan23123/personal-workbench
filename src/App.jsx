@@ -4,6 +4,7 @@ import { WORKBENCH_MODULES } from './data/modules.js';
 import { Sidebar } from './components/Sidebar.jsx';
 import { AiNewsView } from './components/AiNewsView.jsx';
 import { PlaceholderView } from './components/PlaceholderView.jsx';
+import { SettingsView } from './components/SettingsView.jsx';
 
 const getInitialTheme = () => {
   try {
@@ -71,6 +72,11 @@ export const App = () => {
         <main className="content-container">
           {activeModule.id === 'ai-news' ? (
             <AiNewsView />
+          ) : activeModule.id === 'settings' ? (
+            <SettingsView
+              themeMode={themeMode}
+              onThemeChange={setThemeMode}
+            />
           ) : (
             <PlaceholderView module={activeModule} />
           )}
