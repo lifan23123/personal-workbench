@@ -356,10 +356,9 @@ export const AiNewsView = () => {
             huggingface: { items, updatedAt: new Date().toISOString() },
           }));
         } else {
-          const sinceSec = Math.floor((Date.now() - 72 * 3600 * 1000) / 1000);
-          const url = `https://hn.algolia.com/api/v1/search?query=${encodeURIComponent(
-            'AI OR LLM OR Agent OR OpenAI OR Anthropic OR DeepSeek'
-          )}&tags=story&numericFilters=created_at_i>${sinceSec}&hitsPerPage=20`;
+          const url = `https://hn.algolia.com/api/v1/search_by_date?query=${encodeURIComponent(
+            'AI'
+          )}&tags=story&numericFilters=points%3E20&hitsPerPage=20`;
           const res = await fetch(url);
           const data = await res.json();
           const hits = Array.isArray(data?.hits) ? data.hits : [];

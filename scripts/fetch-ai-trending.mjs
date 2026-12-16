@@ -364,11 +364,9 @@ export const fetchHackerNewsAiStories = async (
   limit = TOP_LIMIT,
   translationCache = new Map()
 ) => {
-  const sinceSec = Math.floor((Date.now() - 72 * 3600 * 1000) / 1000);
-  const query = 'AI OR LLM OR Agent OR OpenAI OR Anthropic OR DeepSeek';
-  const url = `https://hn.algolia.com/api/v1/search?query=${encodeURIComponent(
-    query
-  )}&tags=story&numericFilters=created_at_i>${sinceSec}&hitsPerPage=${limit}`;
+  const url = `https://hn.algolia.com/api/v1/search_by_date?query=${encodeURIComponent(
+    'AI'
+  )}&tags=story&numericFilters=points%3E20&hitsPerPage=${limit}`;
 
   const res = await fetch(url, {
     headers: { 'User-Agent': 'personal-workbench-ai-news' },
